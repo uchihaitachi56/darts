@@ -76,6 +76,39 @@ class TestBoxCox:
         )
         assert transformed == transformed_copy
 
+    @pytest.mark.parametrize("optim_method", ["mle", "pearsonr"])
+    def test_boxcox_missing_values(self, optim_method):
+        # a single missing value must not turn the whole component into NaN
+        vals = self.multi_series.values()
+        nan_idx = 10
+        vals_nan = vals.copy()
+        vals_nan[nan_idx, 0] = np.nan
+        series_nan = self.multi_series.with_values(vals_nan)
+
+        boxcox = BoxCox(optim_method=optim_method)
+        transformed = boxcox.fit_transform(series_nan).values()
+
+        # only the missing value stays NaN
+        assert np.isnan(transformed[nan_idx, 0])
+        assert np.isnan(transformed).sum() == 1
+
+        # lambda is fitted on the observed values only
+        lmbda = boxcox._fitted_params[0]
+        lmbda_ref_nan = (
+            BoxCox(optim_method=optim_method)
+            .fit(TimeSeries.from_values(np.delete(vals[:, 0], nan_idx)))
+            ._fitted_params[0]
+        )
+        lmbda_ref = (
+            BoxCox(optim_method=optim_method).fit(self.multi_series)._fitted_params[0]
+        )
+        np.testing.assert_allclose(lmbda[0], lmbda_ref_nan[0])
+        np.testing.assert_allclose(lmbda[1], lmbda_ref[1])
+
+        # inverse transform recovers the original values
+        back = boxcox.inverse_transform(boxcox.transform(series_nan)).values()
+        np.testing.assert_allclose(back, vals_nan, equal_nan=True)
+
     def test_boxcox_multi_ts(self):
         test_cases = [
             ([[0.2, 0.4], [0.3, 0.6]]),  # full lambda

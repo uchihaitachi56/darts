@@ -130,6 +130,17 @@ class BoxCox(FittableDataTransformer, InvertibleDataTransformer):
         )
 
     @staticmethod
+    def _boxcox_normmax_ignore_nan(vals: np.ndarray, method: str) -> float:
+        """Computes the optimal lambda of a single component, ignoring missing values.
+
+        A single NaN would otherwise make the lambda (and thus the whole transformed component) NaN.
+        """
+        vals = vals[~np.isnan(vals)]
+        if not len(vals):
+            return np.nan
+        return boxcox_normmax(vals, method=method)
+
+    @staticmethod
     def ts_fit(
         series: TimeSeriesLike,
         params: Mapping[str, Any],
@@ -146,7 +157,9 @@ class BoxCox(FittableDataTransformer, InvertibleDataTransformer):
             # Compute optimal lmbda for each dimension of the time series. In this case, the return type is
             # an ndarray and not a Sequence
             vals = np.concatenate([BoxCox.stack_samples(ts) for ts in series], axis=0)
-            lmbda = np.apply_along_axis(boxcox_normmax, axis=0, arr=vals, method=method)
+            lmbda = np.apply_along_axis(
+                BoxCox._boxcox_normmax_ignore_nan, axis=0, arr=vals, method=method
+            )
 
         if not isinstance(lmbda, np.ndarray):
             lmbda = np.atleast_1d(lmbda)
